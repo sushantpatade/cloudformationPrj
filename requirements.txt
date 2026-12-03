@@ -1,0 +1,11 @@
+# Local development tools for this project.
+# Install: python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+
+# Lint CloudFormation templates:  cfn-lint bootstrap.yaml s3-lambda-github.yaml
+cfn-lint>=1.0
+
+# AWS CLI (optional locally; GitHub Actions runners already include it)
+awscli>=1.32
+
+# Lambda code uses boto3. The Lambda runtime provides it, so it is only needed here for local testing.
+boto3>=1.34

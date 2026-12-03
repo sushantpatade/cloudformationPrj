@@ -1,0 +1,102 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Incremental Step 1 - S3 bucket + Lambda function with read access
+
+Parameters:
+  BucketNamePrefix:
+    Type: String
+    Default: my-app-bucket
+    Description: Prefix for the globally unique S3 bucket name
+
+Resources:
+  # 1. Original S3 Bucket
+  MyS3Bucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub '${BucketNamePrefix}-${AWS::AccountId}-${AWS::Region}'
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # 2. NEW: Lambda Execution Role (Gives Lambda permission to log & read S3)
+  LambdaS3ReaderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${BucketNamePrefix}-lambda-reader-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        # Allows Lambda to write execution logs to Amazon CloudWatch
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ReadFromMyS3Bucket
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt MyS3Bucket.Arn
+                  - !Sub '${MyS3Bucket.Arn}/*'
+
+  # 3. NEW: Lambda Function that reads a file from the S3 bucket
+  S3FileReaderLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${BucketNamePrefix}-file-reader'
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaS3ReaderRole.Arn
+      Environment:
+        Variables:
+          # Passes the dynamically created bucket name into your code
+          BUCKET_NAME: !Ref MyS3Bucket
+      Code:
+        ZipFile: |
+          import os
+          import boto3
+
+          s3 = boto3.client('s3')
+
+          def lambda_handler(event, context):
+              bucket_name = os.environ['BUCKET_NAME']
+              file_key = event.get('file_key', 'sample.txt')
+              
+              response = s3.get_object(Bucket=bucket_name, Key=file_key)
+              content = response['Body'].read().decode('utf-8')
+              
+              print(f"Read {file_key} from {bucket_name}: {content}")
+              return {
+                  'statusCode': 200,
+                  'body': content
+              }
+
+Outputs:
+  BucketName:
+    Description: Name of the created S3 bucket
+    Value: !Ref MyS3Bucket
+  BucketArn:
+    Description: ARN of the created S3 bucket
+    Value: !GetAtt MyS3Bucket.Arn
+  LambdaFunctionName:
+    Description: Name of the Lambda function
+    Value: !Ref S3FileReaderLambda
+  LambdaRoleArn:
+    Description: ARN of the Lambda Execution Role
+    Value: !GetAtt LambdaS3ReaderRole.Arn

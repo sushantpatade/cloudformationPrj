@@ -1,0 +1,116 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: App stack - S3 trigger, Lambda, output bucket (deployed by GitHub Actions)
+
+Parameters:
+  BucketNamePrefix:
+    Type: String
+    Default: my-app-bucket
+    Description: Prefix for globally unique S3 bucket names
+
+Resources:
+  # 1. Source S3 Bucket (Triggers Lambda on file upload)
+  MyS3Bucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    DependsOn: S3InvokeLambdaPermission
+    Properties:
+      BucketName: !Sub '${BucketNamePrefix}-input-${AWS::AccountId}-${AWS::Region}'
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: s3:ObjectCreated:*
+            Function: !GetAtt S3FileReaderLambda.Arn
+
+  # 2. Second S3 Bucket (Stores processed output)
+  ProcessedOutputBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Sub '${BucketNamePrefix}-output-${AWS::AccountId}-${AWS::Region}'
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+  # 3. Lambda Execution Role
+  LambdaS3ReaderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${BucketNamePrefix}-lambda-reader-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: S3ReadInputWriteOutputPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt MyS3Bucket.Arn
+                  - !Sub '${MyS3Bucket.Arn}/*'
+              - Effect: Allow
+                Action:
+                  - s3:PutObject
+                Resource:
+                  - !Sub '${ProcessedOutputBucket.Arn}/*'
+
+  # 4. Lambda Function (Placeholder code overwritten by GitHub Actions push)
+  S3FileReaderLambda:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${BucketNamePrefix}-file-reader'
+      Runtime: python3.12
+      Handler: index.lambda_handler
+      Role: !GetAtt LambdaS3ReaderRole.Arn
+      Environment:
+        Variables:
+          OUTPUT_BUCKET: !Ref ProcessedOutputBucket
+      Code:
+        ZipFile: |
+          def lambda_handler(event, context):
+              return {"statusCode": 200, "body": "Placeholder - awaiting GitHub Actions deploy"}
+
+  # 5. Permission allowing S3 to invoke Lambda
+  S3InvokeLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref S3FileReaderLambda
+      Action: lambda:InvokeFunction
+      Principal: s3.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub 'arn:aws:s3:::${BucketNamePrefix}-input-${AWS::AccountId}-${AWS::Region}'
+
+Outputs:
+  InputBucketName:
+    Value: !Ref MyS3Bucket
+  OutputBucketName:
+    Value: !Ref ProcessedOutputBucket
+  LambdaFunctionName:
+    Value: !Ref S3FileReaderLambda

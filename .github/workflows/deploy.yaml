@@ -1,0 +1,45 @@
+name: Deploy S3, Lambda, and CloudFormation
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  AWS_REGION: ap-south-1
+  STACK_NAME: my-s3-stack
+  LAMBDA_FUNCTION_NAME: my-app-bucket-file-reader
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS Credentials (Assume Role via OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy CloudFormation Stack (S3 Buckets & IAM Roles)
+        run: |
+          aws cloudformation deploy \
+            --template-file s3-lambda-github.yaml \
+            --stack-name ${{ env.STACK_NAME }} \
+            --capabilities CAPABILITY_NAMED_IAM \
+            --no-fail-on-empty-changeset
+
+      - name: Zip and Push Lambda File (lambda/index.py)
+        run: |
+          cd lambda
+          zip -r ../function.zip .
+          cd ..
+          aws lambda update-function-code \
+            --function-name ${{ env.LAMBDA_FUNCTION_NAME }} \
+            --zip-file fileb://function.zip
