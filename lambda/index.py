@@ -9,7 +9,7 @@ s3 = boto3.client("s3")
 def lambda_handler(event, context):
     output_bucket = os.environ["OUTPUT_BUCKET"]
     processed_files = []
-
+    print(f'New run-- {event.get("Records")}')
     for record in event.get("Records", []):
         source_bucket = record["s3"]["bucket"]["name"]
         file_key = urllib.parse.unquote_plus(record["s3"]["object"]["key"])
