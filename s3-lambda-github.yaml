@@ -73,8 +73,9 @@ Resources:
                   - s3:GetObject
                   - s3:ListBucket
                 Resource:
-                  - !GetAtt MyS3Bucket.Arn
-                  - !Sub '${MyS3Bucket.Arn}/*'
+                  # Built from the name (not !GetAtt) to avoid a circular dependency
+                  - !Sub 'arn:aws:s3:::${BucketNamePrefix}-input-${AWS::AccountId}-${AWS::Region}'
+                  - !Sub 'arn:aws:s3:::${BucketNamePrefix}-input-${AWS::AccountId}-${AWS::Region}/*'
               - Effect: Allow
                 Action:
                   - s3:PutObject
